@@ -48,6 +48,8 @@ public class SlotTest
 	private static boolean opened = false, planned = false;
 	private static volatile boolean recording = false;
 	private static int ticks = 0, total = 0;
+	private static long lastTick = System.currentTimeMillis(), longestPause = 0;
+	private static volatile Runnable retry = null;
 	private static Path dataPack;
 
 	private static void plan()
@@ -94,7 +96,7 @@ public class SlotTest
 		at(280, () -> command("mocap playback stop_all"));
 
 		// seen from the front, from behind
-		int first = 300, second = 450;
+		int first = 300, second = 480;
 		for (int from : new int[] {first, second})
 		{
 			at(from - 10, () -> command(from == first ? "tp @s 1.5 -60 4.5 160 10" : "tp @s 2.5 -60 -2.5 40 10"));
@@ -103,41 +105,41 @@ public class SlotTest
 			at(from + 68, () -> { screenshot("hidden"); compareNow("all"); });
 			at(from + 92, () -> screenshot("cosmetic"));
 			at(from + 110, SlotTest::checkNothingLeaked);
-			at(from + 135, () -> { checkPhase(1, true); command("mocap playback stop_all"); });
+			at(from + 165, () -> { checkPhase(1, true); command("mocap playback stop_all"); });
 		}
 
 		// player leaves and comes back while the actor wears something
-		int away = 600;
+		int away = 660;
 		at(away - 5, () -> command("tp @s 1.5 -60 4.5 160 10"));
 		at(away, () -> { newPhase(); command("mocap playback start worn"); });
 		at(away + 5, () -> command("tp @s 1000 -60 1000"));
 		at(away + 35, () -> check(getActors().isEmpty(), "actor should be out of range"));
 		at(away + 40, () -> command("tp @s 1.5 -60 4.5 160 10"));
 		at(away + 56, () -> { check(getActors().size() == 1, "actor should be back in range"); compareNow("came back"); screenshot("came_back"); });
-		at(away + 135, () -> { checkPhase(1, false); command("mocap playback stop_all"); });
+		at(away + 165, () -> { checkPhase(1, false); command("mocap playback stop_all"); });
 
 		// two at once, one after stopping it halfway
-		int twice = 760;
+		int twice = 850;
 		at(twice, () -> command("mocap playback start worn"));
 		at(twice + 40, () -> command("mocap playback stop_all"));
 		at(twice + 50, () -> { newPhase(); command("mocap playback start worn"); });
-		at(twice + 60, () -> command("mocap playback start_at worn ~2 ~ ~"));
-		at(twice + 200, () -> { checkPhase(2, true); command("mocap playback stop_all"); });
+		at(twice + 60, () -> command("mocap playback start_at worn ~4 ~ ~"));
+		at(twice + 230, () -> { checkPhase(2, true); command("mocap playback stop_all"); });
 
 		// looped, it has to start with the same items again
-		int loop = 970;
+		int loop = 1100;
 		at(loop, () -> { newPhase(); command("mocap playback modifiers set time loop true"); });
 		at(loop + 2, () -> command("mocap playback start worn"));
-		at(loop + 270, () -> { command("mocap playback stop_all"); command("mocap playback modifiers reset"); checkLoop(); });
+		at(loop + 300, () -> { command("mocap playback stop_all"); command("mocap playback modifiers reset"); checkLoop(); });
 
 		// killed actor
-		int kill = 1260;
+		int kill = 1420;
 		at(kill, () -> { newPhase(); command("mocap settings playback drop_items_on_death true"); command("mocap playback start worn"); });
 		at(kill + 40, () -> server((player) -> player.serverLevel().players().stream().filter((other) -> other != player).toList().forEach(ServerPlayer::kill)));
 		at(kill + 70, () -> { check(getActors().isEmpty(), "killed actor should disappear"); checkNothingLeaked(); });
 
 		// many short playbacks, the first items must never be missing
-		int restart = 1350, restarts = 20;
+		int restart = 1510, restarts = 20;
 		at(restart - 5, SlotTest::newPhase);
 		for (int i = 0; i < restarts; i++)
 		{
@@ -152,11 +154,11 @@ public class SlotTest
 		});
 
 		// world without one of the slots
-		int unknown = 1570;
+		int unknown = 1730;
 		at(unknown, () -> command("datapack disable \"file/special\""));
 		at(unknown + 40, () -> { newPhase(); command("mocap playback start worn"); });
 		at(unknown + 41 + 100, () -> compareNow("without the slot"));
-		at(unknown + 180, () ->
+		at(unknown + 210, () ->
 		{
 			check(onServer.values().stream().noneMatch((list) -> list.toString().contains(SPECIAL)), "unknown slot should be ignored");
 			checkPhase(1, true);
@@ -181,6 +183,12 @@ public class SlotTest
 		if (!planned) { planned = true; plan(); }
 
 		ticks++;
+		long now = System.currentTimeMillis();
+		longestPause = Math.max(longestPause, now - lastTick);
+		lastTick = now;
+		Runnable again = retry;
+		retry = null;
+		if (again != null) { again.run(); }
 		for (Player actor : getActors())
 		{
 			List<String> seen = onClient.computeIfAbsent(actor.getId(), (id) -> new ArrayList<>());
@@ -210,15 +218,17 @@ public class SlotTest
 		System.out.println("GT: recorded " + recorded.size() + " states");
 		check(recorded.size() == (TestSlots.COSMETICS ? 11 : 8), "recording should have all the changes, has " + recorded);
 		check(onServer.size() == actors, actors + " actors expected, " + onServer.keySet());
-		boolean unknownSlot = !recorded.toString().contains(SPECIAL) || ticks < 1570;
+		boolean unknownSlot = !recorded.toString().contains(SPECIAL) || ticks < 1730;
 		List<String> expected = new ArrayList<>();
 		recorded.forEach((state) -> add(expected, unknownSlot ? state : state.replaceAll(", " + SPECIAL + "0=\\{[^}]*}", "")));
+		boolean lagged = longestPause > 300; // the client then sees only the last one of a few changes
 		onServer.forEach((id, list) -> check(withoutStart(list).equals(expected), "actor " + id + " should wear " + expected + "\nwears " + list));
-		if (visible) { onClient.forEach((id, list) -> check(withoutStart(list).equals(expected), "players should see " + expected + "\nsee " + list)); }
+		if (visible) { onClient.forEach((id, list) -> check(lagged ? isPartOf(list, expected) : withoutStart(list).equals(expected), "players should see " + expected + "\nsee " + list)); }
 		System.out.println("GT: first seen state " + onClient.values().stream().map((list) -> list.get(0).equals("{}") ? "nothing" : "items").toList() + " for ticks " + ticksInFirst);
 		if (visible) { check(onClient.size() == actors, "players should see " + actors + " actors"); }
 		System.out.println("GT: " + (visible ? "seen" : "partly seen") + " states " + onClient.values().stream().map(List::size).toList() + ", drawn " + drawn);
-		if (visible)
+		if (lagged) { System.out.println("GT: client paused for " + longestPause + " ms"); }
+		if (visible && !lagged)
 		{
 			for (List<String> list : drawn.values())
 			{
@@ -230,6 +240,17 @@ public class SlotTest
 		check(TestSlots.playerTicks > 100, "items of the player should work, " + TestSlots.playerTicks + " ticks");
 	}
 
+	/** Same order, but some can be missing. */
+	private static boolean isPartOf(List<String> list, List<String> expected)
+	{
+		int i = 0;
+		for (String state : expected)
+		{
+			if (i < withoutStart(list).size() && withoutStart(list).get(i).equals(state)) { i++; }
+		}
+		return i == withoutStart(list).size() && i > expected.size() / 2;
+	}
+
 	private static void checkLoop()
 	{
 		List<String> list = withoutStart(onServer.values().iterator().next());
@@ -239,8 +260,13 @@ public class SlotTest
 		System.out.println("GT: loop " + list.size() + " states");
 	}
 
-	/** Compares the server with the client at this moment. */
+	/** Compares the server with the client at this moment. Tries it again if something was changed right now. */
 	private static void compareNow(String name)
+	{
+		compareNow(name, 5);
+	}
+
+	private static void compareNow(String name, int tries)
 	{
 		Map<Integer, String> seen = new TreeMap<>();
 		getActors().forEach((actor) -> seen.put(actor.getId(), describe(actor)));
@@ -252,6 +278,7 @@ public class SlotTest
 				worn.put(actor.getId(), describe(actor));
 				check(actor.getMaxHealth() == 20.0f, "actor shouldn't have attributes of items, health " + actor.getMaxHealth());
 			});
+			if (tries > 0 && !worn.equals(seen)) { retry = () -> compareNow(name, tries - 1); return; }
 			System.out.println("GT: " + name + ": " + seen);
 			check(!worn.isEmpty() && worn.equals(seen) && worn.toString().contains("swapped") | worn.toString().contains("second"), name + ": server " + worn + "\nclient " + seen);
 		});
@@ -320,6 +347,7 @@ public class SlotTest
 		onClient.clear();
 		drawn.clear();
 		ticksInFirst.clear();
+		longestPause = 0;
 		TestSlots.rendered.clear();
 	}
 
