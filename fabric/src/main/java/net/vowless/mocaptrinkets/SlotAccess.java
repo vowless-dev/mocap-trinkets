@@ -1,9 +1,9 @@
 package net.vowless.mocaptrinkets;
 
+import dev.emi.trinkets.api.SlotType;
 import dev.emi.trinkets.api.TrinketComponent;
 import dev.emi.trinkets.api.TrinketInventory;
 import dev.emi.trinkets.api.TrinketsApi;
-import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.entity.ai.attributes.AttributeModifier;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
@@ -12,18 +12,20 @@ import org.jetbrains.annotations.Nullable;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 
 /** Reads and changes slots of Trinkets. Actors aren't ticked by it, so their items have no effects, abilities or attributes. */
 public class SlotAccess
 {
-	private static final ResourceLocation EXTRA_SLOTS = ResourceLocation.fromNamespaceAndPath(MocapTrinkets.MOD_ID, "extra_slots");
+	private static final UUID EXTRA_SLOTS = UUID.fromString("8a1c5c0e-6f0b-4b52-9d0e-3f1f6c1e7a21");
 
 	static List<WornItem> get(Player player)
 	{
 		List<WornItem> items = new ArrayList<>();
 		TrinketsApi.getTrinketComponent(player).ifPresent((component) -> component.forEach((slot, itemStack) ->
 		{
-			if (!itemStack.isEmpty()) { items.add(new WornItem(slot.inventory().getSlotType().getId(), slot.index(), itemStack)); }
+			SlotType type = slot.inventory().getSlotType();
+			if (!itemStack.isEmpty()) { items.add(new WornItem(type.getGroup() + "/" + type.getName(), slot.index(), itemStack)); }
 		}));
 		return items;
 	}
@@ -61,8 +63,8 @@ public class SlotAccess
 	private static void addSlots(TrinketInventory inventory, int count)
 	{
 		AttributeModifier previous = inventory.getModifiers().get(EXTRA_SLOTS);
-		double amount = count + (previous != null ? previous.amount() : 0.0);
+		double amount = count + (previous != null ? previous.getAmount() : 0.0);
 		inventory.removeModifier(EXTRA_SLOTS);
-		inventory.addModifier(new AttributeModifier(EXTRA_SLOTS, amount, AttributeModifier.Operation.ADD_VALUE));
+		inventory.addModifier(new AttributeModifier(EXTRA_SLOTS, MocapTrinkets.MOD_ID, amount, AttributeModifier.Operation.ADDITION));
 	}
 }

@@ -3,9 +3,9 @@ package net.vowless.mocaptrinkets.test;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.Screenshot;
 import net.minecraft.client.gui.screens.TitleScreen;
-import net.minecraft.core.component.DataComponents;
 import net.minecraft.core.registries.Registries;
-import net.minecraft.nbt.NbtOps;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.ListTag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
@@ -16,7 +16,6 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
-import net.minecraft.world.item.component.CustomData;
 import net.minecraft.world.level.GameRules;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.LevelSettings;
@@ -327,17 +326,18 @@ public class SlotTest
 	private static String describe(Player player)
 	{
 		Map<String, String> map = new TreeMap<>();
-		TestSlots.worn(player).forEach((slot, stack) -> map.put(slot, String.valueOf(ItemStack.CODEC
-				.encodeStart(player.registryAccess().createSerializationContext(NbtOps.INSTANCE), stack).getOrThrow())));
+		TestSlots.worn(player).forEach((slot, stack) -> map.put(slot, stack.save(new CompoundTag()).toString()));
 		return map.toString();
 	}
 
 	private static ItemStack named(Item item, String name)
 	{
 		ItemStack stack = new ItemStack(item);
-		stack.set(DataComponents.CUSTOM_NAME, Component.literal(name + " \"ä\" '1'"));
-		stack.set(DataComponents.ENCHANTMENT_GLINT_OVERRIDE, true);
-		CustomData.update(DataComponents.CUSTOM_DATA, stack, (tag) -> tag.putIntArray("numbers", new int[] {1, 2, name.length()}));
+		stack.setHoverName(Component.literal(name + " \"ä\" '1'"));
+		ListTag enchantments = new ListTag();
+		enchantments.add(new CompoundTag()); // only the glint
+		stack.getOrCreateTag().put("Enchantments", enchantments);
+		stack.getOrCreateTag().putIntArray("numbers", new int[] {1, 2, name.length()});
 		if (stack.isDamageableItem()) { stack.setDamageValue(7); }
 		return stack;
 	}
@@ -414,7 +414,7 @@ public class SlotTest
 	{
 		dataPack = server.getWorldPath(LevelResource.DATAPACK_DIR).resolve("special");
 		Map<String, String> files = new HashMap<>(TestSlots.dataPack());
-		files.put("pack.mcmeta", "{ \"pack\": { \"pack_format\": 48, \"description\": \"test\" } }");
+		files.put("pack.mcmeta", "{ \"pack\": { \"pack_format\": 15, \"description\": \"test\" } }");
 		files.forEach((name, text) ->
 		{
 			try
@@ -430,6 +430,6 @@ public class SlotTest
 	{
 		var settings = new LevelSettings("slottest", GameType.CREATIVE, false, Difficulty.PEACEFUL, true, new GameRules(), WorldDataConfiguration.DEFAULT);
 		minecraft.createWorldOpenFlows().createFreshLevel("slottest" + System.currentTimeMillis() % 100000, settings, new WorldOptions(0, false, false),
-				(registries) -> registries.registryOrThrow(Registries.WORLD_PRESET).getHolderOrThrow(WorldPresets.FLAT).value().createWorldDimensions(), minecraft.screen);
+				(registries) -> registries.registryOrThrow(Registries.WORLD_PRESET).getHolderOrThrow(WorldPresets.FLAT).value().createWorldDimensions());
 	}
 }

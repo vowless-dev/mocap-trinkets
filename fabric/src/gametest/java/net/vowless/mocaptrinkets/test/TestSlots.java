@@ -13,7 +13,6 @@ import dev.emi.trinkets.api.client.TrinketRendererRegistry;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.texture.OverlayTexture;
-import net.minecraft.core.Holder;
 import net.minecraft.core.Registry;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
@@ -32,6 +31,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
 import java.util.TreeSet;
+import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
 /** Items and slots of Trinkets for the test. */
@@ -46,13 +46,13 @@ public class TestSlots
 
 	static void register()
 	{
-		CROWN = Registry.register(BuiltInRegistries.ITEM, ResourceLocation.parse("mocap_trinkets_test:crown"), new TestTrinket());
-		PACK = Registry.register(BuiltInRegistries.ITEM, ResourceLocation.parse("mocap_trinkets_test:pack"), new TestTrinket());
+		CROWN = Registry.register(BuiltInRegistries.ITEM, new ResourceLocation("mocap_trinkets_test:crown"), new TestTrinket());
+		PACK = Registry.register(BuiltInRegistries.ITEM, new ResourceLocation("mocap_trinkets_test:pack"), new TestTrinket());
 		for (Item item : new Item[] {CROWN, PACK})
 		{
 			TrinketRendererRegistry.registerRenderer(item, (stack, slot, model, poses, buffers, light, entity, limbAngle, limbDistance, tickDelta, animation, headYaw, headPitch) ->
 			{
-				rendered.computeIfAbsent(entity.getId(), (id) -> new TreeSet<>()).add(slot.inventory().getSlotType().getId() + slot.index());
+				rendered.computeIfAbsent(entity.getId(), (id) -> new TreeSet<>()).add(slot.inventory().getSlotType().getGroup() + "/" + slot.inventory().getSlotType().getName() + slot.index());
 				draw(stack.getItem() == CROWN, poses, buffers, light);
 			});
 		}
@@ -103,12 +103,12 @@ public class TestSlots
 			else { actorTicks++; }
 		}
 
-		@Override public Multimap<Holder<Attribute>, AttributeModifier> getModifiers(ItemStack stack, SlotReference slot, LivingEntity entity, ResourceLocation id)
+		@Override public Multimap<Attribute, AttributeModifier> getModifiers(ItemStack stack, SlotReference slot, LivingEntity entity, UUID id)
 		{
-			Multimap<Holder<Attribute>, AttributeModifier> map = HashMultimap.create();
+			Multimap<Attribute, AttributeModifier> map = HashMultimap.create();
 			if (this != CROWN) { return map; }
-			map.put(Attributes.MAX_HEALTH, new AttributeModifier(id, 4.0, AttributeModifier.Operation.ADD_VALUE));
-			SlotAttributes.addSlotModifier(map, RING, id, 2.0, AttributeModifier.Operation.ADD_VALUE);
+			map.put(Attributes.MAX_HEALTH, new AttributeModifier(id, "test", 4.0, AttributeModifier.Operation.ADDITION));
+			SlotAttributes.addSlotModifier(map, RING, id, 2.0, AttributeModifier.Operation.ADDITION);
 			return map;
 		}
 	}
