@@ -40,6 +40,7 @@ import java.util.function.Consumer;
 public class SlotTest
 {
 	private static final String SPECIAL = TestSlots.SPECIAL;
+	private static final int UNKNOWN = 1730;
 	private static final List<String> recorded = Collections.synchronizedList(new ArrayList<>());
 	private static final Map<Integer, List<String>> onServer = Collections.synchronizedMap(new TreeMap<>()), onClient = new TreeMap<>(), drawn = new TreeMap<>();
 	private static final Map<Integer, Integer> ticksInFirst = new TreeMap<>();
@@ -48,7 +49,8 @@ public class SlotTest
 	private static boolean opened = false, planned = false;
 	private static volatile boolean recording = false;
 	private static int ticks = 0, total = 0;
-	private static long lastTick = System.currentTimeMillis(), longestPause = 0;
+	private static long lastTick = System.currentTimeMillis(), longestPause = 0, phaseStart = 0;
+	private static int phaseTick = 0;
 	private static volatile Runnable retry = null;
 	private static Path dataPack;
 
@@ -154,10 +156,10 @@ public class SlotTest
 		});
 
 		// world without one of the slots
-		int unknown = 1730;
+		int unknown = UNKNOWN;
 		at(unknown, () -> command("datapack disable \"file/special\""));
 		at(unknown + 40, () -> { newPhase(); command("mocap playback start worn"); });
-		at(unknown + 41 + 100, () -> compareNow("without the slot"));
+		at(unknown + 40 + 85, () -> compareNow("without the slot"));
 		at(unknown + 210, () ->
 		{
 			check(onServer.values().stream().noneMatch((list) -> list.toString().contains(SPECIAL)), "unknown slot should be ignored");
@@ -181,6 +183,9 @@ public class SlotTest
 			return;
 		}
 		if (!planned) { planned = true; plan(); }
+
+		// reloading data packs can take a while, and some mods take off items after it
+		if (ticks == 55 && !TestSlots.hasSlot(minecraft.player, SPECIAL) || ticks == UNKNOWN + 35 && TestSlots.hasSlot(minecraft.player, SPECIAL)) { return; }
 
 		ticks++;
 		long now = System.currentTimeMillis();
@@ -218,16 +223,17 @@ public class SlotTest
 		System.out.println("GT: recorded " + recorded.size() + " states");
 		check(recorded.size() == (TestSlots.COSMETICS ? 11 : 8), "recording should have all the changes, has " + recorded);
 		check(onServer.size() == actors, actors + " actors expected, " + onServer.keySet());
-		boolean unknownSlot = !recorded.toString().contains(SPECIAL) || ticks < 1730;
+		boolean unknownSlot = !recorded.toString().contains(SPECIAL) || ticks < UNKNOWN;
 		List<String> expected = new ArrayList<>();
 		recorded.forEach((state) -> add(expected, unknownSlot ? state : state.replaceAll(", " + SPECIAL + "0=\\{[^}]*}", "")));
-		boolean lagged = longestPause > 300; // the client then sees only the last one of a few changes
+		long lostTicks = (System.currentTimeMillis() - phaseStart) / 50 - (ticks - phaseTick);
+		boolean lagged = longestPause > 300 || lostTicks > 4; // the client then sees only the last one of a few changes
 		onServer.forEach((id, list) -> check(withoutStart(list).equals(expected), "actor " + id + " should wear " + expected + "\nwears " + list));
 		if (visible) { onClient.forEach((id, list) -> check(lagged ? isPartOf(list, expected) : withoutStart(list).equals(expected), "players should see " + expected + "\nsee " + list)); }
 		System.out.println("GT: first seen state " + onClient.values().stream().map((list) -> list.get(0).equals("{}") ? "nothing" : "items").toList() + " for ticks " + ticksInFirst);
 		if (visible) { check(onClient.size() == actors, "players should see " + actors + " actors"); }
 		System.out.println("GT: " + (visible ? "seen" : "partly seen") + " states " + onClient.values().stream().map(List::size).toList() + ", drawn " + drawn);
-		if (lagged) { System.out.println("GT: client paused for " + longestPause + " ms"); }
+		if (lagged) { System.out.println("GT: client paused for " + longestPause + " ms and lost " + lostTicks + " ticks"); }
 		if (visible && !lagged)
 		{
 			for (List<String> list : drawn.values())
@@ -348,6 +354,8 @@ public class SlotTest
 		drawn.clear();
 		ticksInFirst.clear();
 		longestPause = 0;
+		phaseStart = System.currentTimeMillis();
+		phaseTick = ticks;
 		TestSlots.rendered.clear();
 	}
 

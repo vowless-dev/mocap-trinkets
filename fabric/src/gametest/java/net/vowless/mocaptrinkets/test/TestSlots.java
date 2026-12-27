@@ -71,6 +71,12 @@ public class TestSlots
 		return map;
 	}
 
+	static boolean hasSlot(Player player, String slot)
+	{
+		String[] names = slot.split("/");
+		return TrinketsApi.getTrinketComponent(player).orElseThrow().getInventory().getOrDefault(names[0], Map.of()).containsKey(names[1]);
+	}
+
 	static void put(ServerPlayer player, String slot, int index, boolean cosmetic, ItemStack stack)
 	{
 		String[] names = slot.split("/");
