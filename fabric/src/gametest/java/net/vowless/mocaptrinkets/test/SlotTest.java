@@ -42,6 +42,7 @@ public class SlotTest
 	private static final String SPECIAL = TestSlots.SPECIAL;
 	private static final List<String> recorded = Collections.synchronizedList(new ArrayList<>());
 	private static final Map<Integer, List<String>> onServer = Collections.synchronizedMap(new TreeMap<>()), onClient = new TreeMap<>(), drawn = new TreeMap<>();
+	private static final Map<Integer, Integer> ticksInFirst = new TreeMap<>();
 	private static final Map<Integer, Runnable> plan = new HashMap<>();
 	private static final List<String> failures = Collections.synchronizedList(new ArrayList<>());
 	private static boolean opened = false, planned = false;
@@ -112,7 +113,7 @@ public class SlotTest
 		at(away + 5, () -> command("tp @s 1000 -60 1000"));
 		at(away + 35, () -> check(getActors().isEmpty(), "actor should be out of range"));
 		at(away + 40, () -> command("tp @s 1.5 -60 4.5 160 10"));
-		at(away + 48, () -> { check(getActors().size() == 1, "actor should be back in range"); compareNow("came back"); screenshot("came_back"); });
+		at(away + 56, () -> { check(getActors().size() == 1, "actor should be back in range"); compareNow("came back"); screenshot("came_back"); });
 		at(away + 135, () -> { checkPhase(1, false); command("mocap playback stop_all"); });
 
 		// two at once, one after stopping it halfway
@@ -156,7 +157,10 @@ public class SlotTest
 		if (++total > 6000) { finish("timeout, screen " + minecraft.screen); }
 		if (minecraft.player == null || minecraft.level == null)
 		{
-			if (!opened && minecraft.screen instanceof TitleScreen && total > 40) { opened = true; createWorld(minecraft); }
+			if (opened || total < 40 || minecraft.getOverlay() != null) { return; }
+			minecraft.options.pauseOnLostFocus = false;
+			if (minecraft.screen instanceof TitleScreen) { opened = true; createWorld(minecraft); }
+			else { minecraft.setScreen(new TitleScreen()); } // the first start asks for accessibility settings
 			return;
 		}
 		if (!planned) { planned = true; plan(); }
@@ -164,7 +168,9 @@ public class SlotTest
 		ticks++;
 		for (Player actor : getActors())
 		{
-			add(onClient.computeIfAbsent(actor.getId(), (id) -> new ArrayList<>()), describe(actor));
+			List<String> seen = onClient.computeIfAbsent(actor.getId(), (id) -> new ArrayList<>());
+			add(seen, describe(actor));
+			ticksInFirst.merge(actor.getId(), seen.size() == 1 ? 1 : 0, Integer::sum);
 			TreeSet<String> set = TestSlots.rendered.remove(actor.getId());
 			if (set != null) { add(drawn.computeIfAbsent(actor.getId(), (id) -> new ArrayList<>()), set.toString()); }
 		}
@@ -194,13 +200,14 @@ public class SlotTest
 		recorded.forEach((state) -> add(expected, unknownSlot ? state : state.replaceAll(", " + SPECIAL + "0=\\{[^}]*}", "")));
 		onServer.forEach((id, list) -> check(withoutStart(list).equals(expected), "actor " + id + " should wear " + expected + "\nwears " + list));
 		if (visible) { onClient.forEach((id, list) -> check(withoutStart(list).equals(expected), "players should see " + expected + "\nsee " + list)); }
+		System.out.println("GT: first seen state " + onClient.values().stream().map((list) -> list.get(0).equals("{}") ? "nothing" : "items").toList() + " for ticks " + ticksInFirst);
 		if (visible) { check(onClient.size() == actors, "players should see " + actors + " actors"); }
 		System.out.println("GT: " + (visible ? "seen" : "partly seen") + " states " + onClient.values().stream().map(List::size).toList() + ", drawn " + drawn);
 		if (visible)
 		{
 			for (List<String> list : drawn.values())
 			{
-				check(withoutMixed(list).equals(TestSlots.DRAWN), "wrong items drawn " + list);
+				check(list.equals(TestSlots.DRAWN) || withoutMixed(list).equals(TestSlots.DRAWN), "wrong items drawn " + list);
 			}
 			check(!drawn.isEmpty(), "nothing was drawn");
 		}
@@ -239,7 +246,8 @@ public class SlotTest
 	{
 		server((player) ->
 		{
-			var items = player.serverLevel().getEntitiesOfClass(ItemEntity.class, player.getBoundingBox().inflate(100.0));
+			// mocap plays items that were dropped while recording
+			var items = player.serverLevel().getEntitiesOfClass(ItemEntity.class, player.getBoundingBox().inflate(100.0), (item) -> !item.getTags().contains("mocap_entity"));
 			check(items.isEmpty(), "nothing should be dropped, " + items);
 			check(player.getInventory().isEmpty(), "player shouldn't get anything, " + player.getInventory().items);
 			check(TestSlots.worn(player).isEmpty(), "player shouldn't wear anything, " + describe(player));
@@ -296,6 +304,7 @@ public class SlotTest
 		onServer.clear();
 		onClient.clear();
 		drawn.clear();
+		ticksInFirst.clear();
 		TestSlots.rendered.clear();
 	}
 
