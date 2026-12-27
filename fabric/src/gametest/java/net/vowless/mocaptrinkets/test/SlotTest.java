@@ -136,8 +136,23 @@ public class SlotTest
 		at(kill + 40, () -> server((player) -> player.serverLevel().players().stream().filter((other) -> other != player).toList().forEach(ServerPlayer::kill)));
 		at(kill + 70, () -> { check(getActors().isEmpty(), "killed actor should disappear"); checkNothingLeaked(); });
 
+		// many short playbacks, the first items must never be missing
+		int restart = 1350, restarts = 20;
+		at(restart - 5, SlotTest::newPhase);
+		for (int i = 0; i < restarts; i++)
+		{
+			at(restart + i * 10, () -> command("mocap playback start worn"));
+			at(restart + i * 10 + 7, () -> command("mocap playback stop_all"));
+		}
+		at(restart + restarts * 10 + 5, () ->
+		{
+			long complete = onClient.values().stream().filter((list) -> list.get(list.size() - 1).equals(recorded.get(0))).count();
+			System.out.println("GT: " + complete + " of " + onClient.size() + " short playbacks had the first items, ticks until the next state " + ticksInFirst);
+			check(onClient.size() == restarts && complete == restarts, "actors should wear the first items right away");
+		});
+
 		// world without one of the slots
-		int unknown = 1350;
+		int unknown = 1570;
 		at(unknown, () -> command("datapack disable \"file/special\""));
 		at(unknown + 40, () -> { newPhase(); command("mocap playback start worn"); });
 		at(unknown + 41 + 100, () -> compareNow("without the slot"));
@@ -195,7 +210,7 @@ public class SlotTest
 		System.out.println("GT: recorded " + recorded.size() + " states");
 		check(recorded.size() == (TestSlots.COSMETICS ? 11 : 8), "recording should have all the changes, has " + recorded);
 		check(onServer.size() == actors, actors + " actors expected, " + onServer.keySet());
-		boolean unknownSlot = !recorded.toString().contains(SPECIAL) || ticks < 1350;
+		boolean unknownSlot = !recorded.toString().contains(SPECIAL) || ticks < 1570;
 		List<String> expected = new ArrayList<>();
 		recorded.forEach((state) -> add(expected, unknownSlot ? state : state.replaceAll(", " + SPECIAL + "0=\\{[^}]*}", "")));
 		onServer.forEach((id, list) -> check(withoutStart(list).equals(expected), "actor " + id + " should wear " + expected + "\nwears " + list));
